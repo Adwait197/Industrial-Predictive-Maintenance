@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # Industrial Predictive Maintenance Data Platform
 # MAGIC ## 01 - Setup and First Look at the Data
@@ -195,15 +199,20 @@ display(dfs["machines"].groupBy("model").agg(
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ## Session 1 Findings (fill in from YOUR outputs above; never guess)
+# MAGIC ## Session 1 Findings (measured)
 # MAGIC
-# MAGIC - Telemetry rows:
-# MAGIC - Errors / Maint / Failures / Machines rows:
-# MAGIC - Number of machines:
-# MAGIC - Time period covered:
-# MAGIC - Exact duplicate rows found (per file):
-# MAGIC - Null cells found (per file):
-# MAGIC - Duplicate machine + hour keys:
-# MAGIC - Readings per machine (min / max):
-# MAGIC - Error types, component types, failure types seen:
-# MAGIC - Anything surprising:
+# MAGIC - Telemetry rows: 876,100 (100 machines x 8,761 hourly readings)
+# MAGIC - Errors / Maint / Failures / Machines rows: 3,919 / 3,286 / 761 / 100
+# MAGIC - Time period: 2015-01-01 06:00 to 2016-01-01 06:00 (one year; 8,761 readings because both ends are counted)
+# MAGIC - Exact duplicate rows: 0 in all 5 files
+# MAGIC - Null cells: 0 in all 5 files
+# MAGIC - Duplicate machine + hour keys: 0 (machineID + datetime is a valid business key)
+# MAGIC - Readings per machine: min 8,761, max 8,761 (no missing hours)
+# MAGIC - Error types: 5 (error1 to error5). Components: 4 (comp1 to comp4). Machine models: 4 (model1 to model4), ages 0 to 20
+# MAGIC - Sensor ranges (min / max): volt ___ , rotate ___ , pressure ___ , vibration ___
+# MAGIC - Surprising: the data is fully clean because it is simulated; maintenance records start in 2014, before telemetry begins;
+# MAGIC   maintenance (3,286) far outnumbers failures (761), so most maintenance is planned
+# MAGIC - Units: not given in the dataset; no engineering limits will be invented
+
+# COMMAND ----------
+
