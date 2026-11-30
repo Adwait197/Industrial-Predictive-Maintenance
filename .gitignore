@@ -1,0 +1,7 @@
+# Raw data stays on the laptop, never on GitHub
+data/
+*.csv
+
+# Secrets and editor settings
+.env
+.vscode/
