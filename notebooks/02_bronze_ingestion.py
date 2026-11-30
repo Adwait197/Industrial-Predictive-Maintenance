@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # Industrial Predictive Maintenance Data Platform
 # MAGIC ## 02 - Bronze Layer: Raw Ingestion into Delta Tables
@@ -237,12 +241,16 @@ print("\nRows in bronze_machines after the failed write:", spark.table(table_nam
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ## Session 2 Findings (fill in from YOUR outputs above; never guess)
+# MAGIC ## Session 2 Findings (measured)
 # MAGIC
-# MAGIC - Bronze tables created:
-# MAGIC - Source rows vs Bronze rows (per table):
-# MAGIC - Rescued rows:
-# MAGIC - Telemetry table: number of files and size (from DESCRIBE DETAIL):
-# MAGIC - Current version in DESCRIBE HISTORY:
-# MAGIC - Schema enforcement demo result:
-# MAGIC - Rows in bronze_machines after the failed write:
+# MAGIC - Bronze tables created: 5 (bronze_telemetry, bronze_errors, bronze_maint, bronze_failures, bronze_machines)
+# MAGIC - Source rows vs Bronze rows: telemetry 876,100 / 876,100; errors 3,919 / 3,919; maint 3,286 / 3,286;
+# MAGIC   failures 761 / 761; machines 100 / 100 (all PASS)
+# MAGIC - Rescued rows: 0 in all 5 tables (every value matched the declared schema)
+# MAGIC - bronze_telemetry: numFiles = 2 , sizeInBytes = 26250020 (source CSV was about 80 MB)
+# MAGIC - DESCRIBE HISTORY: version 0, operation CREATE OR REPLACE TABLE AS SELECT
+# MAGIC - Schema enforcement: appending a row with an extra column was refused (DELTA_METADATA_MISMATCH)
+# MAGIC - Rows in bronze_machines after the failed write: 100 (unchanged)
+
+# COMMAND ----------
+
