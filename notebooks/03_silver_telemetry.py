@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # Industrial Predictive Maintenance Data Platform
 # MAGIC ## 03 - Silver Layer: Clean and Validate Telemetry
@@ -289,11 +293,17 @@ print("PASS: written tables reconcile to Bronze")
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ## Session 3 Findings (fill in from YOUR outputs above; never guess)
+# MAGIC ## Session 3 Findings (measured)
 # MAGIC
-# MAGIC - Self-test result:
-# MAGIC - Bronze / Valid / Rejected rows:
-# MAGIC - Rules that fired on real data:
-# MAGIC - Window check (min / max readings_in_24h, full windows):
-# MAGIC - Machine 1, first hours: what happens to readings_in_24h:
-# MAGIC - New feature columns added:
+# MAGIC - Self-test: 6 planted rows -> 1 valid, 5 rejected, each caught by its own rule (PASS)
+# MAGIC - Bronze / Valid / Rejected: 876,100 / 876,100 / 0 (reconciliation PASS)
+# MAGIC - Rules that fired on real data: none (consistent with Session 1: no nulls, duplicates or negatives)
+# MAGIC - Window check: min 1, max 24 readings; 873,800 full windows of 876,100 rows
+# MAGIC   (2,300 partial = 100 machines x 23 start-up hours, as expected)
+# MAGIC - Machine 1: readings_in_24h climbs 1 to 24 over the first day; first-row deviation is 0 and std is null (one reading only)
+# MAGIC - Timing: feature cell <1s (lazy plan only); write 11s (shuffle + window calculations run here)
+# MAGIC - New feature columns: event_date, readings_in_24h, and for each of volt/rotate/pressure/vibration:
+# MAGIC   _mean_24h, _std_24h, _dev_from_24h_mean
+
+# COMMAND ----------
+
