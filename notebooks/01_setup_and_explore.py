@@ -209,7 +209,7 @@ display(dfs["machines"].groupBy("model").agg(
 # MAGIC - Duplicate machine + hour keys: 0 (machineID + datetime is a valid business key)
 # MAGIC - Readings per machine: min 8,761, max 8,761 (no missing hours)
 # MAGIC - Error types: 5 (error1 to error5). Components: 4 (comp1 to comp4). Machine models: 4 (model1 to model4), ages 0 to 20
-# MAGIC - Sensor ranges (min / max): volt ___ , rotate ___ , pressure ___ , vibration ___
+# MAGIC - Sensor ranges (min / max): volt 95.333/255.124 , rotate 138.432/695.020 , pressure 51.237/185.951 , vibration 14.877/76.791
 # MAGIC - Surprising: the data is fully clean because it is simulated; maintenance records start in 2014, before telemetry begins;
 # MAGIC   maintenance (3,286) far outnumbers failures (761), so most maintenance is planned
 # MAGIC - Units: not given in the dataset; no engineering limits will be invented
