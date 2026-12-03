@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # Industrial Predictive Maintenance Data Platform
 # MAGIC ## 05 - Gold Layer and Spark SQL Analytics
@@ -111,11 +115,13 @@ assert_unique("gold_sensor_anomalies", "machine_id, event_timestamp, sensor")
 # MAGIC **`health_status`** uses only **warning signs** (anomalies and errors), never the failure itself.
 # MAGIC That way we can later test honestly whether "Alert" days really come before failures.
 # MAGIC
-# MAGIC | Status | Rule (starting thresholds, to be checked in section 6) |
+# MAGIC | Status | v2 rule (evidence-based, see section 6 Q2 and Q4) |
 # MAGIC |---|---|
-# MAGIC | Alert | 3+ anomalies, or 2+ errors, that day |
-# MAGIC | Watch | at least 1 anomaly or 1 error |
-# MAGIC | Normal | none |
+# MAGIC | Alert | any error5, or 2+ errors that day |
+# MAGIC | Watch | exactly 1 error |
+# MAGIC | Normal | no errors |
+# MAGIC
+# MAGIC `health_status_v1` keeps the first rule (anomalies + errors) for comparison. Q2 showed anomalies had no warning value.
 
 # COMMAND ----------
 
@@ -137,7 +143,9 @@ assert_unique("gold_sensor_anomalies", "machine_id, event_timestamp, sensor")
 # MAGIC ),
 # MAGIC anom AS (SELECT machine_id, event_date, COUNT(*) AS anomaly_count
 # MAGIC          FROM gold_sensor_anomalies GROUP BY machine_id, event_date),
-# MAGIC err  AS (SELECT machine_id, to_date(event_timestamp) AS event_date, COUNT(*) AS error_count
+# MAGIC err  AS (SELECT machine_id, to_date(event_timestamp) AS event_date,
+# MAGIC                 COUNT(*) AS error_count,
+# MAGIC                 SUM(CASE WHEN error_id = 'error5' THEN 1 ELSE 0 END) AS error5_count
 # MAGIC          FROM silver_errors GROUP BY 1, 2),
 # MAGIC fail AS (SELECT machine_id, to_date(event_timestamp) AS event_date, COUNT(*) AS failure_count
 # MAGIC          FROM silver_failures GROUP BY 1, 2),
@@ -148,8 +156,12 @@ assert_unique("gold_sensor_anomalies", "machine_id, event_timestamp, sensor")
 # MAGIC        COALESCE(e.error_count, 0)       AS error_count,
 # MAGIC        COALESCE(f.failure_count, 0)     AS failure_count,
 # MAGIC        COALESCE(r.replacement_count, 0) AS replacement_count,
+# MAGIC               COALESCE(e.error5_count, 0) AS error5_count,
 # MAGIC        CASE WHEN COALESCE(a.anomaly_count, 0) >= 3 OR COALESCE(e.error_count, 0) >= 2 THEN 'Alert'
 # MAGIC             WHEN COALESCE(a.anomaly_count, 0) >= 1 OR COALESCE(e.error_count, 0) >= 1 THEN 'Watch'
+# MAGIC             ELSE 'Normal' END AS health_status_v1,
+# MAGIC        CASE WHEN COALESCE(e.error5_count, 0) >= 1 OR COALESCE(e.error_count, 0) >= 2 THEN 'Alert'
+# MAGIC             WHEN COALESCE(e.error_count, 0) = 1 THEN 'Watch'
 # MAGIC             ELSE 'Normal' END AS health_status
 # MAGIC FROM tele t
 # MAGIC LEFT JOIN anom a USING (machine_id, event_date)
@@ -362,6 +374,42 @@ assert_unique("gold_maintenance_kpis", "machine_id, component")
 # COMMAND ----------
 
 # MAGIC %sql
+# MAGIC -- Before vs after: how often each rule raises a false alarm, and how many failures it warns about
+# MAGIC WITH f AS (
+# MAGIC   SELECT DISTINCT machine_id, to_date(failure_time) AS fail_date FROM gold_failure_precursors
+# MAGIC ),
+# MAGIC warned AS (
+# MAGIC   SELECT f.machine_id, f.fail_date,
+# MAGIC          MAX(CASE WHEN h.health_status_v1 = 'Alert'  THEN 1 ELSE 0 END) AS v1_alert,
+# MAGIC          MAX(CASE WHEN h.health_status_v1 <> 'Normal' THEN 1 ELSE 0 END) AS v1_flag,
+# MAGIC          MAX(CASE WHEN h.health_status = 'Alert'     THEN 1 ELSE 0 END) AS v2_alert,
+# MAGIC          MAX(CASE WHEN h.health_status <> 'Normal'   THEN 1 ELSE 0 END) AS v2_flag
+# MAGIC   FROM f
+# MAGIC   JOIN gold_equipment_health_daily h
+# MAGIC     ON h.machine_id = f.machine_id
+# MAGIC    AND h.event_date BETWEEN date_sub(f.fail_date, 1) AND f.fail_date
+# MAGIC   GROUP BY f.machine_id, f.fail_date
+# MAGIC ),
+# MAGIC ordinary AS (
+# MAGIC   SELECT * FROM gold_equipment_health_daily WHERE readings = 24 AND failure_count = 0
+# MAGIC )
+# MAGIC SELECT 'v1: anomalies + errors' AS rule,
+# MAGIC        ROUND(AVG(CASE WHEN health_status_v1 = 'Alert'  THEN 1 ELSE 0 END) * 100, 1) AS pct_ordinary_days_alert,
+# MAGIC        ROUND(AVG(CASE WHEN health_status_v1 <> 'Normal' THEN 1 ELSE 0 END) * 100, 1) AS pct_ordinary_days_flagged,
+# MAGIC        (SELECT ROUND(AVG(v1_alert) * 100, 1) FROM warned) AS pct_failures_alerted,
+# MAGIC        (SELECT ROUND(AVG(v1_flag)  * 100, 1) FROM warned) AS pct_failures_flagged
+# MAGIC FROM ordinary
+# MAGIC UNION ALL
+# MAGIC SELECT 'v2: errors only',
+# MAGIC        ROUND(AVG(CASE WHEN health_status = 'Alert'  THEN 1 ELSE 0 END) * 100, 1),
+# MAGIC        ROUND(AVG(CASE WHEN health_status <> 'Normal' THEN 1 ELSE 0 END) * 100, 1),
+# MAGIC        (SELECT ROUND(AVG(v2_alert) * 100, 1) FROM warned),
+# MAGIC        (SELECT ROUND(AVG(v2_flag)  * 100, 1) FROM warned)
+# MAGIC FROM ordinary
+
+# COMMAND ----------
+
+# MAGIC %sql
 # MAGIC -- Q2. Do warning signs come before failures? (the honest test of our health_status thresholds)
 # MAGIC -- Compare: share of failures with 1+ anomaly in the 24 h before, vs share of ordinary full days with 1+ anomaly.
 # MAGIC WITH before_failure AS (
@@ -449,15 +497,25 @@ assert_unique("gold_maintenance_kpis", "machine_id, component")
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ## Session 5 Findings (fill in from YOUR outputs above; never guess)
+# MAGIC ## Session 5 Findings (measured)
 # MAGIC
-# MAGIC - gold_sensor_anomalies: total rows, by sensor/direction:
-# MAGIC - gold_equipment_health_daily: rows; reconciliation (readings / anomalies / errors / failures / replacements):
-# MAGIC - gold_failure_precursors: rows (should equal 761):
-# MAGIC - gold_maintenance_kpis: rows; totals (761 / 743 / 18):
-# MAGIC - Q1 health status split:
-# MAGIC - Q2 warning signs before failure vs ordinary days:
-# MAGIC - Q3 which sensor shifts before which component failure:
-# MAGIC - Q4 error types most linked to failures:
-# MAGIC - Q5 least reliable model/component:
-# MAGIC - Q6 top machines to inspect:
+# MAGIC - gold_sensor_anomalies: 27,667 rows (~0.8% of sensor-hours), evenly split across 4 sensors and HIGH/LOW,
+# MAGIC   avg |z| ~3.44. Pattern consistent with random noise
+# MAGIC - gold_equipment_health_daily: 36,600 rows (100 machines x 366 dates); reconciles to Silver:
+# MAGIC   readings 876,100; anomalies 27,667; errors 3,919; failures 761; replacements 2,886
+# MAGIC - gold_failure_precursors: 761 rows (all failures had readings in the prior 24 h)
+# MAGIC - gold_maintenance_kpis: 400 rows; failures 761 / with replacement 743 / without 18; planned replacements 2015: 2,143
+# MAGIC - Q2: before a failure, 51.0% had an anomaly vs 54.0% of ordinary days (no warning value);
+# MAGIC   98.0% had an error vs 9.4% of ordinary days (strong warning signal)
+# MAGIC - Q3: each component has its own sensor signature in the 24 h before failure (vs machine yearly mean):
+# MAGIC   comp1 volt +20.1; comp2 rotate -77.6; comp3 pressure +24.2; comp4 vibration +9.9.
+# MAGIC   The drift is slow, so a previous-24h baseline drifts with it and z-score flags miss it
+# MAGIC - Q4: error5 is followed by a failure 57.0% of the time; error1 only 21.4%
+# MAGIC - Q5: least reliable model1 + comp3 (MTBF ~2,061 h); comp3 never failed on model3/model4; best model4 + comp4 (~7,188 h)
+# MAGIC - health_status v1 -> v2 (errors only): ordinary days flagged 58.3% -> 9.4%; failures flagged 98.9% -> 98.2%;
+# MAGIC   failures on Alert 49.7% -> 62.8%; ordinary days on Alert 4.7% -> 2.0%
+# MAGIC - Caveat: v2 was chosen and tested on the same data; a fair held-out test is done in Session 7
+# MAGIC - Q6 (v2): top 10 machines all had 8 to 19 failures (fleet average 7.6)
+
+# COMMAND ----------
+
