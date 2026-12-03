@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # Industrial Predictive Maintenance Data Platform
 # MAGIC ## 04 - Silver Layer: Event Tables, Enrichment and Quality Summary
@@ -260,6 +264,61 @@ print(f"Maintenance NOT caused by a failure:   {total_maint - matched_failures:,
 
 # COMMAND ----------
 
+# MAGIC %sql
+# MAGIC -- The 18 failures with no same-hour replacement, and the NEXT replacement of that component on that machine
+# MAGIC WITH unmatched AS (
+# MAGIC   SELECT f.*
+# MAGIC   FROM workspace.predictive_maintenance.silver_failures f
+# MAGIC   LEFT ANTI JOIN workspace.predictive_maintenance.silver_maint m
+# MAGIC     ON  f.machine_id       = m.machine_id
+# MAGIC     AND f.event_timestamp  = m.event_timestamp
+# MAGIC     AND f.failed_component = m.component
+# MAGIC )
+# MAGIC SELECT u.machine_id,
+# MAGIC        u.event_timestamp  AS failure_time,
+# MAGIC        u.failed_component,
+# MAGIC        MIN(m.event_timestamp) AS next_replacement,
+# MAGIC        ROUND((unix_timestamp(MIN(m.event_timestamp)) - unix_timestamp(u.event_timestamp)) / 3600, 1) AS hours_later
+# MAGIC FROM unmatched u
+# MAGIC LEFT JOIN workspace.predictive_maintenance.silver_maint m
+# MAGIC   ON  u.machine_id       = m.machine_id
+# MAGIC   AND u.failed_component = m.component
+# MAGIC   AND m.event_timestamp  > u.event_timestamp
+# MAGIC GROUP BY u.machine_id, u.event_timestamp, u.failed_component
+# MAGIC ORDER BY failure_time
+
+# COMMAND ----------
+
+# MAGIC %sql
+# MAGIC -- Check 1: at what hour of the day do failures and maintenance records happen?
+# MAGIC SELECT 'failures' AS source, hour(event_timestamp) AS hour_of_day, COUNT(*) AS records
+# MAGIC FROM workspace.predictive_maintenance.silver_failures
+# MAGIC GROUP BY hour(event_timestamp)
+# MAGIC UNION ALL
+# MAGIC SELECT 'maint', hour(event_timestamp), COUNT(*)
+# MAGIC FROM workspace.predictive_maintenance.silver_maint
+# MAGIC GROUP BY hour(event_timestamp)
+# MAGIC ORDER BY source, hour_of_day
+# MAGIC
+
+# COMMAND ----------
+
+# MAGIC %sql
+# MAGIC -- Check 2: for those 18, was the component replaced just BEFORE the failure instead?
+# MAGIC SELECT f.machine_id, f.event_timestamp AS failure_time, f.failed_component,
+# MAGIC        MAX(m.event_timestamp) AS previous_replacement,
+# MAGIC        ROUND((unix_timestamp(f.event_timestamp) - unix_timestamp(MAX(m.event_timestamp))) / 3600, 1) AS hours_before
+# MAGIC FROM workspace.predictive_maintenance.silver_failures f
+# MAGIC LEFT JOIN workspace.predictive_maintenance.silver_maint m
+# MAGIC   ON  f.machine_id = m.machine_id
+# MAGIC   AND f.failed_component = m.component
+# MAGIC   AND m.event_timestamp < f.event_timestamp
+# MAGIC WHERE f.event_timestamp = '2015-01-02 03:00:00'
+# MAGIC GROUP BY f.machine_id, f.event_timestamp, f.failed_component
+# MAGIC ORDER BY hours_before
+
+# COMMAND ----------
+
 # MAGIC %md
 # MAGIC ## 7. Hours since each component was last replaced
 # MAGIC
@@ -385,14 +444,22 @@ print("PASS: all 5 tables reconcile (Bronze = Valid + Rejected)")
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ## Session 4 Findings (fill in from YOUR outputs above; never guess)
+# MAGIC ## Session 4 Findings (measured)
 # MAGIC
-# MAGIC - Self-test result:
-# MAGIC - Per table, Bronze / Valid / Rejected:
-# MAGIC - Rows in silver_events_rejected:
-# MAGIC - Failures with a matching maintenance record:
-# MAGIC - Planned (non-failure) maintenance records:
-# MAGIC - silver_telemetry_enriched rows:
-# MAGIC - Hours-since-replacement: min / max / null count per component:
-# MAGIC - Why some rows are null (if any):
-# MAGIC - Quality summary: all tables reconciled?
+# MAGIC - Self-test: machine 999 caught as unknown_machine; error9 caught as invalid_error_id (PASS)
+# MAGIC - Bronze / Valid / Rejected: errors 3,919 / 3,919 / 0; maint 3,286 / 3,286 / 0;
+# MAGIC   failures 761 / 761 / 0; machines 100 / 100 / 0
+# MAGIC - Rows in silver_events_rejected: 0
+# MAGIC - Failures with a same-hour matching replacement: 743 of 761
+# MAGIC - The other 18: all stamped 2015-01-02 03:00; every other failure and all 3,286 maint records are at 06:00;
+# MAGIC   previous replacement of that component was 117 to 2,997 hours earlier, so not a mis-logged replacement.
+# MAGIC   Retained (no rule broken); reported separately as a known limitation
+# MAGIC - Planned (non-failure) replacements: 2,543
+# MAGIC - silver_telemetry_enriched: 876,100 rows (= silver_telemetry, PASS), enrichment cell 10s
+# MAGIC - Hours since replacement (min / max / nulls): comp1 0 / 11,807 / 0; comp2 0 / 8,375 / 0;
+# MAGIC   comp3 0 / 8,903 / 0; comp4 0 / 9,479 / 0; missing model: 0
+# MAGIC - Zero nulls because 2014 maintenance records give every component a starting point
+# MAGIC - Quality summary: all 5 tables reconciled
+
+# COMMAND ----------
+
