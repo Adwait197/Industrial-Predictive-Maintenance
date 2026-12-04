@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # Industrial Predictive Maintenance Data Platform
 # MAGIC ## 06 - Delta Lake: Incremental Loads, MERGE, Time Travel and OPTIMIZE
@@ -240,25 +244,31 @@ print("PASS: OPTIMIZE changed the files, not the data")
 # MAGIC %sql
 # MAGIC -- Run this AFTER the Job finishes
 # MAGIC SELECT machine_id, event_timestamp, pressure, vibration, rejection_reasons, _source_file
-# MAGIC FROM silver_telemetry_rejected
+# MAGIC FROM workspace.predictive_maintenance.silver_telemetry_rejected
 
 # COMMAND ----------
 
 # MAGIC %sql
 # MAGIC -- Run this AFTER the Job finishes: telemetry row of the quality summary
-# MAGIC SELECT * FROM silver_quality_summary WHERE table_name = 'telemetry'
+# MAGIC SELECT * FROM workspace.predictive_maintenance.silver_quality_summary WHERE table_name = 'telemetry'
 
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ## Session 6 Findings (fill in from YOUR outputs above; never guess)
+# MAGIC ## Session 6 Findings (measured)
 # MAGIC
-# MAGIC - December rows in incoming file:
-# MAGIC - DELETE: before / after / removed:
-# MAGIC - December MERGE: rows inserted:
-# MAGIC - Same MERGE re-run: rows inserted:
-# MAGIC - Test batch MERGE: rows inserted (re-send skipped?):
-# MAGIC - Time travel: rows at each version:
-# MAGIC - OPTIMIZE: files before -> after; rows unchanged?
-# MAGIC - Job: tasks, run time, result:
-# MAGIC - After Job: silver_telemetry_rejected rows and reasons:
+# MAGIC - December incoming file: 75,100 rows (751 hours x 100 machines; includes 2016-01-01 00:00 to 06:00)
+# MAGIC - DELETE: 876,100 -> 801,000 (removed 75,100); Delta used deletion vectors, so no files were rewritten
+# MAGIC - December MERGE: 75,100 inserted
+# MAGIC - Same MERGE re-run: 0 inserted, 0 updated (idempotent); it still created a new version in the history
+# MAGIC - Test batch MERGE: 3 inserted (planted bad rows); the re-sent real reading was skipped; Bronze 876,103
+# MAGIC - Time travel: v0 876,100 (create) -> v1 801,000 (delete) -> v2 876,100 (merge) -> v3 876,100 (re-run) -> v4 876,103 (test batch)
+# MAGIC - OPTIMIZE: files 4 -> 1, rows 876,103 unchanged (PASS)
+# MAGIC - Job pm_silver_gold_refresh (03 -> 04 -> 05, serverless): Succeeded in 4m 37s
+# MAGIC   (silver_telemetry 3m 2s, silver_events_enrichment 52s, gold_analytics 42s)
+# MAGIC - After Job: silver_telemetry_rejected holds exactly the 3 planted rows (missing_machine_id, missing_sensor_value,
+# MAGIC   negative_sensor_value); quality summary 876,103 = 876,100 + 3, reconciled
+# MAGIC - Lesson: after an idle session reset, USE CATALOG/SCHEMA was lost; full 3-part table names fixed it
+
+# COMMAND ----------
+
