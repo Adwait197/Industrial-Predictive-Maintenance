@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # Industrial Predictive Maintenance Data Platform
 # MAGIC ## 07 - Predicting Failures: a Small, Honest ML Model
@@ -228,6 +232,29 @@ display(results_df)
 
 # COMMAND ----------
 
+# Ablation: train the same random forest on one feature group at a time
+groups = {
+    "errors only":                   [c for c in FEATURES if c.startswith("error")],
+    "sensor drift only":             [c for c in FEATURES if c.endswith("_drift")],
+    "sensor std only":               [c for c in FEATURES if c.endswith("_std_24h")],
+    "hours since replacement + model/age":
+                                     [c for c in FEATURES if c.startswith("hours_since") or c.startswith("model_") or c == "age"],
+    "all features":                  FEATURES,
+}
+
+rows = []
+for name, cols in groups.items():
+    m = RandomForestClassifier(n_estimators=300, min_samples_leaf=5, class_weight="balanced_subsample",
+                               random_state=42, n_jobs=-1).fit(X_train[cols], y_train)
+    p = m.predict_proba(X_test[cols])[:, 1]
+    r = score(f"RF: {name}", y_test, (p >= 0.5).astype(int), p)
+    r["n_features"] = len(cols)
+    rows.append(r)
+
+display(pd.DataFrame(rows))
+
+# COMMAND ----------
+
 # MAGIC %md
 # MAGIC ## 5. What did the random forest rely on?
 # MAGIC
@@ -291,14 +318,21 @@ except Exception as e:
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ## Session 7 Findings (fill in from YOUR outputs above; never guess)
+# MAGIC ## Session 7 Findings (measured)
 # MAGIC
-# MAGIC - Feature table: rows per split, failure-day rate:
-# MAGIC - Number of features:
-# MAGIC - Rule baseline (test): precision / recall / F1:
-# MAGIC - Logistic regression (test): precision / recall / F1 / PR-AUC:
-# MAGIC - Random forest (test): precision / recall / F1 / PR-AUC:
-# MAGIC - Did the model beat the rule? By how much?
-# MAGIC - Top 5 features:
-# MAGIC - Predictions table rows:
-# MAGIC - Limitations:
+# MAGIC - Feature table (one row per machine per day at 06:00, 23 features, no future data):
+# MAGIC   train 23,400 rows / 458 failure days (1.96%); gap 100 / 1; test 12,200 / 225 (1.84%)
+# MAGIC - Test period Sep to Dec 2015 (never seen in training):
+# MAGIC   Rule (error5 or 2+ errors): precision 0.624, recall 0.671, F1 0.647 (151 caught, 91 false alarms, 74 missed)
+# MAGIC   Logistic regression: precision 0.578, recall 1.000, F1 0.733, PR-AUC 0.822 (164 false alarms)
+# MAGIC   Random forest: precision 0.978, recall 1.000, F1 0.989, PR-AUC 0.999 (225 of 225 caught, 5 false alarms)
+# MAGIC - Ablation (random forest on one feature group, PR-AUC): errors only 0.671; hours since replacement + model/age 0.374;
+# MAGIC   sensor drift only 0.288; sensor std only 0.019 (= chance, base rate 0.018); all features 0.999.
+# MAGIC   No single group is near-perfect, which is evidence against leakage; the power comes from combining
+# MAGIC   "something is wrong" (errors) with "which part" (drift) and "how worn" (hours since replacement)
+# MAGIC - Top features: errors_24h (0.448), hours_since_comp2_replacement, error3/1/5 counts, volt_drift, other hours_since and drifts
+# MAGIC - gold_failure_risk_predictions: 12,200 rows; MLflow: 2 runs logged
+# MAGIC - Limitation: the dataset is simulated with clean precursor patterns, so near-perfect scores are not expected on real plant data
+
+# COMMAND ----------
+
